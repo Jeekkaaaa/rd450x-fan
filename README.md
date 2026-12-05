@@ -1,66 +1,66 @@
 # rd450x-fan
 
-Тихие вентиляторы для серверной платы Lenovo RD450X.
+Quiet fans for the Lenovo RD450X server board.
 
-С процессорами, которых нет в её родном списке, RD450X держит корпусные вентиляторы на 100%, даже когда железо холодное. rd450x-fan — небольшая служба systemd на хосте. Она смотрит температуру процессоров (через BMC) и дисков (по SMART) и задаёт скорость вентиляторов сама: тихо, пока прохладно, и быстрее, когда греется.
+With CPUs that are not on its built-in list, the RD450X runs the chassis fans at 100% even when the hardware is cold. rd450x-fan is a small systemd service on the host. It reads CPU temperatures (from the BMC) and disk temperatures (via SMART) and sets the fan speed itself: quiet while things are cool, faster when they heat up.
 
-[English version](README.en.md)
+The program's messages are in Russian for now. [Русская версия](README.ru.md)
 
-## Установка
+## Install
 
-На хосте с платой RD450X (Proxmox VE, Debian, Ubuntu, Fedora/RHEL-семейство, Arch), от root:
+On a host with an RD450X board (Proxmox VE, Debian, Ubuntu, Fedora/RHEL family, Arch), as root:
 
 ```bash
 curl -fsSL https://github.com/Jeekkaaaa/rd450x-fan/releases/latest/download/install.sh | bash
 ```
 
-Установщик ставит `ipmitool` и `smartmontools`, проверяет, что плата — RD450X и BMC отвечает, и включает службу. Повторный запуск обновляет программу, настройки не трогает.
+The installer adds `ipmitool` and `smartmontools`, checks that the board is an RD450X and that the BMC responds, then enables the service. Running it again updates the program and keeps your settings.
 
-Ставить нужно на сам хост, не в контейнер или виртуальную машину: службе нужен локальный IPMI (`/dev/ipmi0`).
+Install it on the host itself, not in a container or VM: the service needs local IPMI (`/dev/ipmi0`).
 
-## Как пользоваться
+## Usage
 
 ```bash
-rd450x-fan status              # температуры и скорость, которую выбирает регулятор
-journalctl -u rd450x-fan -f    # журнал: пишет только при смене скорости
-rd450x-fan set 50              # разово задать скорость вручную (служба её перезапишет)
-systemctl stop rd450x-fan      # остановить — вентиляторы вернутся на 100%
+rd450x-fan status              # temperatures and the speed the controller picks
+journalctl -u rd450x-fan -f    # log: only speed changes are written
+rd450x-fan set 50              # set a speed once by hand (the service will override it)
+systemctl stop rd450x-fan      # stop: fans go back to 100%
 ```
 
-Настройки — в `/etc/default/rd450x-fan`, после правки `systemctl restart rd450x-fan`.
+Settings live in `/etc/default/rd450x-fan`; run `systemctl restart rd450x-fan` after editing.
 
-| Параметр | По умолчанию | Что значит |
+| Setting | Default | Meaning |
 |---|---|---|
-| `CPU_LOW`, `CPU_HIGH` | 60, 80 °C | кривая для самого горячего процессора |
-| `HDD_LOW`, `HDD_HIGH` | 56, 60 °C | кривая для самого горячего диска |
-| `MIN_PCT`, `MAX_PCT` | 20, 100 % | пределы скорости |
-| `HOLD` | 180 с | снижать скорость только после стольких секунд без нагрева |
-| `STEP` | 5 % | меньшие снижения не отправляются |
-| `RESEND` | 300 с | повтор команды (после сброса BMC возвращает 100%) |
-| `INTERVAL` | 15 с | частота замеров |
+| `CPU_LOW`, `CPU_HIGH` | 60, 80 °C | curve for the hottest CPU |
+| `HDD_LOW`, `HDD_HIGH` | 56, 60 °C | curve for the hottest disk |
+| `MIN_PCT`, `MAX_PCT` | 20, 100 % | speed limits |
+| `HOLD` | 180 s | lower the speed only after this long without heating |
+| `STEP` | 5 % | smaller decreases are not sent |
+| `RESEND` | 300 s | repeat the command (after a reset the BMC goes back to 100%) |
+| `INTERVAL` | 15 s | how often to measure |
 
-Ниже нижнего порога скорость `MIN_PCT`, выше верхнего — `MAX_PCT`, между ними — по прямой. Из кривых процессоров и дисков берётся бо́льшая.
+Below the low threshold the speed is `MIN_PCT`, above the high one `MAX_PCT`, linear in between. The higher of the CPU and disk curves wins.
 
-## Безопасность
+## Safety
 
-Если датчики не читаются, служба упала или её остановили, вентиляторы уходят на 100%. Спящие диски служба не будит. Установщик не включит службу, если BMC не отвечает, и не поставится на плату, которая не RD450X (обойти можно `RD450X_FAN_FORCE=1`, если вы точно знаете, что делаете).
+If the sensors cannot be read, the service crashes or is stopped, the fans go to 100%. Sleeping disks are not woken up. The installer will not enable the service if the BMC does not respond, and refuses boards other than the RD450X (override with `RD450X_FAN_FORCE=1` only if you know what you are doing).
 
-## Удаление
+## Uninstall
 
 ```bash
 curl -fsSL https://github.com/Jeekkaaaa/rd450x-fan/releases/latest/download/install.sh | bash -s -- --uninstall
 ```
 
-`--uninstall` оставляет настройки, `--purge` удаляет и их. После удаления вентиляторами снова управляет BMC.
+`--uninstall` keeps the settings, `--purge` removes them too. After removal the BMC controls the fans again.
 
-## Другие платы
+## Other boards
 
-Команда скорости `ipmitool raw 0x2e 0x30 00 00 <проценты>` — OEM-команда Lenovo, проверена только на RD450X. Чтение температур общее. Для другой платы с такой же схемой команды можно задать свой префикс (`FAN_RAW`) и датчики процессоров (`CPU_SENSORS`) в настройках, но только если вы точно знаете, что делает команда на вашей плате.
+The speed command `ipmitool raw 0x2e 0x30 00 00 <percent>` is a Lenovo OEM command, tested only on the RD450X. Temperature reading is generic. For another board with the same command layout you can set your own prefix (`FAN_RAW`) and CPU sensors (`CPU_SENSORS`) in the settings, but only if you know exactly what the command does on your board.
 
-## Разработка
+## Development
 
-Устройство и тесты — в [docs/устройство.md](docs/устройство.md) и [CONTRIBUTING.md](CONTRIBUTING.md).
+How it works and how to run the tests: [docs/устройство.md](docs/устройство.md) and [CONTRIBUTING.md](CONTRIBUTING.md) (in Russian). Tests: `tests/run.sh`, no hardware needed.
 
-## Лицензия
+## License
 
-Все права защищены, см. [LICENSE](LICENSE). Исходный код открыт для ознакомления; ставить и пользоваться можно официальным установщиком.
+All rights reserved, see [LICENSE](LICENSE). The source is published for reference; you may install and use it with the official installer.

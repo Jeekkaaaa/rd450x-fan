@@ -6,7 +6,7 @@ V=${1:-dev}
 cd "$(dirname "$0")/.."
 out=dist/rd450x-fan
 rm -rf dist && mkdir -p "$out"
-cp -r bin lib etc systemd install.sh LICENSE README.md README.en.md "$out/"
+cp -r bin lib etc systemd install.sh LICENSE README.md README.ru.md "$out/"
 sed -i "s/^VERSION=dev$/VERSION=$V/" "$out/bin/rd450x-fan"
 tar -czf dist/rd450x-fan.tar.gz -C dist rd450x-fan
 cp install.sh dist/install.sh
