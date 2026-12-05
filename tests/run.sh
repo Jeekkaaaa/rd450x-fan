@@ -95,6 +95,7 @@ section "программа"
 cat >"$T/conf" <<EOF
 DISKS="$T/dev/sda"
 INTERVAL=0.2
+RETRY_DELAY=0
 EOF
 run_bin() { RD450X_FAN_LIB=$REPO/lib RD450X_FAN_CONF=$T/conf bin/rd450x-fan "$@"; }
 out=$(MOCK_CPU1=50 MOCK_CPU2=49 run_bin status)
@@ -120,15 +121,45 @@ eq "при остановке 100%" "raw 0x2e 0x30 00 00 0x64" "$(tail -1 <<<"$r
 eq "не дёргает BMC без причины" 2 "$(wc -l <<<"$raws" | tr -d ' ')"
 has "журнал остановки" "вентиляторы 100%" "$(cat "$T/run.out")"
 
+svc_run() { # svc_run <секунд> <переменные…> — запустить службу, подождать и остановить
+	local t=$1 pid
+	shift
+	: >"$MOCK_LOG"
+	env "$@" RD450X_FAN_LIB="$REPO/lib" RD450X_FAN_CONF="$T/conf" bin/rd450x-fan run >"$T/run.out" 2>&1 &
+	pid=$!
+	sleep "$t"
+	kill -TERM $pid
+	wait $pid 2>/dev/null
+}
+
+section "служба: одиночный сбой датчиков"
+echo 2 >"$T/fails"   # один замер: чтение и повтор
+svc_run 1 MOCK_FAIL_FILE="$T/fails"
+raws=$(grep '^raw' "$MOCK_LOG")
+has "сбой записан в журнал" "датчики не ответили (1 из 3)" "$(cat "$T/run.out")"
+eq "не ставит 100% до остановки" "raw 0x2e 0x30 00 00 0x14" "$(grep -v 0x64 <<<"$raws" | sort -u)"
+eq "100% только при остановке" 1 "$(grep -c 0x64 <<<"$raws")"
+echo 1 >"$T/fails"   # провалилось только первое чтение — повтор спасает
+svc_run 0.7 MOCK_FAIL_FILE="$T/fails"
+has "повтор чтения спасает замер" "→ 20%" "$(cat "$T/run.out")"
+[[ "$(cat "$T/run.out")" != *"не ответили"* ]] && ok || bad "повторённое чтение не должно считаться сбоем"
+
 section "служба: датчики не читаются"
-: >"$MOCK_LOG"
-MOCK_CPU1=na RD450X_FAN_LIB=$REPO/lib RD450X_FAN_CONF=$T/conf bin/rd450x-fan run >"$T/run.out" 2>&1 &
-pid=$!
-sleep 0.7
-kill -TERM $pid
-wait $pid 2>/dev/null
-eq "сразу 100%" "raw 0x2e 0x30 00 00 0x64" "$(grep '^raw' "$MOCK_LOG" | head -1)"
-has "журнал ошибки" "датчики не читаются" "$(cat "$T/run.out")"
+svc_run 1.2 MOCK_CPU1=na
+raws=$(grep '^raw' "$MOCK_LOG")
+eq "первая команда — 100%" "raw 0x2e 0x30 00 00 0x64" "$(head -1 <<<"$raws")"
+has "журнал: сбои по счёту" "датчики не ответили (2 из 3)" "$(cat "$T/run.out")"
+has "журнал: 100% после трёх" "датчики не читаются 3 раз подряд → 100%" "$(cat "$T/run.out")"
+
+section "служба: датчики вернулись"
+echo 6 >"$T/fails"   # три замера подряд мимо, потом норма
+printf 'DISKS="%s"\nINTERVAL=0.2\nRETRY_DELAY=0\nHOLD=180\n' "$T/dev/sda" >"$T/conf"
+svc_run 1.6 MOCK_FAIL_FILE="$T/fails"
+raws=$(grep '^raw' "$MOCK_LOG")
+eq "сначала 100%" "raw 0x2e 0x30 00 00 0x64" "$(head -1 <<<"$raws")"
+eq "потом сразу 20%, без HOLD" "raw 0x2e 0x30 00 00 0x14" "$(sed -n 2p <<<"$raws")"
+has "журнал возврата" "датчики снова читаются" "$(cat "$T/run.out")"
+printf 'DISKS="%s"\nINTERVAL=0.2\nRETRY_DELAY=0\n' "$T/dev/sda" >"$T/conf"
 
 section "обороты вентиляторов"
 export MOCK_STATE=$T/state

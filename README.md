@@ -39,6 +39,8 @@ Settings live in `/etc/default/rd450x-fan`; run `systemctl restart rd450x-fan` a
 | `STEP` | 5 % | smaller decreases are not sent |
 | `RESEND` | 300 s | repeat the command (after a reset the BMC goes back to 100%) |
 | `INTERVAL` | 15 s | how often to measure |
+| `FAIL_LIMIT` | 3 | go to 100% only after this many failed readings in a row |
+| `RETRY_DELAY` | 1 s | a failed reading is retried once after this pause |
 
 Below the low threshold the speed is `MIN_PCT`, above the high one `MAX_PCT`, linear in between. The higher of the CPU and disk curves wins.
 
@@ -48,7 +50,7 @@ Below the low threshold the speed is `MIN_PCT`, above the high one `MAX_PCT`, li
 
 ## Safety
 
-If the sensors cannot be read, the service crashes or is stopped, the fans go to 100%. Sleeping disks are not woken up. The installer will not enable the service if the BMC does not respond, and refuses boards other than the RD450X (override with `RD450X_FAN_FORCE=1` only if you know what you are doing).
+If the sensors cannot be read three times in a row (about 45 seconds), the service crashes or is stopped, the fans go to 100%. A single failed reading (the BMC is sometimes busy) is retried and does not change the speed; once the sensors respond again, the normal speed returns right away. Sleeping disks are not woken up. The installer will not enable the service if the BMC does not respond, and refuses boards other than the RD450X (override with `RD450X_FAN_FORCE=1` only if you know what you are doing).
 
 ## Uninstall
 

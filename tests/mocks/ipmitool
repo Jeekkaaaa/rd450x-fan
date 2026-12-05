@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 # Подставной ipmitool для тестов. Пишет вызовы в $MOCK_LOG.
-#   MOCK_CPU1, MOCK_CPU2 — температуры; MOCK_IPMI_FAIL=1 — BMC не отвечает.
+#   MOCK_CPU1, MOCK_CPU2 — температуры; MOCK_IPMI_FAIL=1 — BMC не отвечает;
+#   MOCK_FAIL_FILE — файл с числом чтений датчиков, которые надо провалить.
 #   Вентиляторы: скорость из последней команды raw хранится в $MOCK_STATE;
 #   MOCK_RPM_MAX — обороты на 100%, MOCK_STALL_PCT — ниже этой скорости вентилятор встаёт,
 #   MOCK_FAN_IGNORE=1 — плата не слушается команды (всегда полные обороты).
 echo "$*" >>"${MOCK_LOG:-/dev/null}"
 [ "${MOCK_IPMI_FAIL:-0}" = 1 ] && { echo "Error: Unable to establish IPMI" >&2; exit 1; }
+# MOCK_FAIL_FILE — сколько ближайших чтений датчиков провалить (число в файле, уменьшается).
+if [ "$1" = sensor ] && [ -n "${MOCK_FAIL_FILE:-}" ] && [ -s "$MOCK_FAIL_FILE" ]; then
+	n=$(cat "$MOCK_FAIL_FILE")
+	if [ "$n" -gt 0 ]; then
+		echo $((n - 1)) >"$MOCK_FAIL_FILE"
+		echo "Error: BMC busy" >&2
+		exit 1
+	fi
+fi
 state=${MOCK_STATE:-/dev/null}
 case $1 in
 sensor)

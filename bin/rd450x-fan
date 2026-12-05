@@ -5,7 +5,7 @@
 #   rd450x-fan set <0-100> один раз задать скорость вручную
 #   rd450x-fan calibrate  подобрать минимальную скорость под эти вентиляторы (≈2 минуты)
 #   rd450x-fan version
-# При ошибке чтения датчиков и при остановке вентиляторы уходят на 100%.
+# Если датчики не читаются FAIL_LIMIT замеров подряд и при остановке — вентиляторы на 100%.
 set -u
 VERSION=dev
 LIB=${RD450X_FAN_LIB:-/usr/local/lib/rd450x-fan}
@@ -16,6 +16,7 @@ CPU_LOW=60 CPU_HIGH=80
 HDD_LOW=56 HDD_HIGH=60
 MIN_PCT=20 MAX_PCT=100
 STEP=5 HOLD=180 RESEND=300 INTERVAL=15
+FAIL_LIMIT=3 RETRY_DELAY=1
 # shellcheck source=/dev/null
 [ -r "$CONF" ] && . "$CONF"
 for f in control sensors bmc fans calibrate; do
@@ -35,7 +36,7 @@ cmd_status() {
 }
 
 cmd_run() {
-	local cur=-1 last=0 since=-1 cpu hdd want act
+	local cur=-1 last=0 since=-1 fails=0 failsafe=0 cpu hdd want act
 	send() {
 		if fan_set "$1"; then
 			cur=$1 last=$SECONDS
@@ -44,24 +45,40 @@ cmd_run() {
 			cur=-1
 		fi
 	}
+	# Одиночный сбой чтения (BMC занят) не повод шуметь: сразу повторяем, а 100% —
+	# только после FAIL_LIMIT неудачных замеров подряд.
+	read_cpu() { cpu_max || { sleep "$RETRY_DELAY"; cpu_max; }; }
 	trap 'send 100; log "остановлен, вентиляторы 100%"; exit 0' TERM INT
 	log "запущен: CPU $CPU_LOW..$CPU_HIGH °C, диски $HDD_LOW..$HDD_HIGH °C, $MIN_PCT..$MAX_PCT%"
 	while :; do
-		if cpu=$(cpu_max); then
+		if cpu=$(read_cpu); then
+			fails=0
 			hdd=$(disk_max)
 			want=$(target "$cpu" "$hdd")
-			read -r act since <<<"$(decide "$cur" "$want" "$since" "$SECONDS" "$last")"
-			case $act in
-			set)
-				log "CPU $cpu °C, диски $hdd °C → $want%"
+			if [ "$failsafe" = 1 ]; then
+				# Это был сбой датчиков, а не нагрев: возвращаемся сразу, без HOLD.
+				failsafe=0 since=-1
+				log "датчики снова читаются: CPU $cpu °C, диски $hdd °C → $want%"
 				send "$want"
-				;;
-			resend) send "$cur" ;;
-			esac
+			else
+				read -r act since <<<"$(decide "$cur" "$want" "$since" "$SECONDS" "$last")"
+				case $act in
+				set)
+					log "CPU $cpu °C, диски $hdd °C → $want%"
+					send "$want"
+					;;
+				resend) send "$cur" ;;
+				esac
+			fi
 		else
-			[ "$cur" != 100 ] && log "датчики не читаются → 100%"
-			send 100
-			since=-1
+			fails=$((fails + 1))
+			if [ "$fails" -ge "$FAIL_LIMIT" ]; then
+				[ "$failsafe" = 0 ] && log "датчики не читаются $fails раз подряд → 100%"
+				failsafe=1 since=-1
+				send 100
+			else
+				log "датчики не ответили ($fails из $FAIL_LIMIT), скорость прежняя"
+			fi
 		fi
 		sleep "$INTERVAL" &
 		wait $!
