@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Подставной smartctl: температура диска берётся из файла-устройства (последний аргумент).
+#   «sata 54» — строка атрибута SMART, «nvme 43» — вывод NVMe, «sleep» — диск спит.
+dev=${!#}
+read -r kind t <"$dev"
+case $kind in
+sata) echo "194 Temperature_Celsius     0x0022   054   040   000    Old_age   Always       -       $t" ;;
+nvme) echo "Temperature:                        $t Celsius" ;;
+sleep) echo "Device is in STANDBY mode, exit(2)"; exit 2 ;;
+esac

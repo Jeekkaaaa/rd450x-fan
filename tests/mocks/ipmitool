@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Подставной ipmitool для тестов. Пишет вызовы в $MOCK_LOG.
+#   MOCK_CPU1, MOCK_CPU2 — температуры; MOCK_IPMI_FAIL=1 — BMC не отвечает.
+echo "$*" >>"${MOCK_LOG:-/dev/null}"
+[ "${MOCK_IPMI_FAIL:-0}" = 1 ] && { echo "Error: Unable to establish IPMI" >&2; exit 1; }
+case $1 in
+sensor)
+	[ "$2" = reading ] || exit 1
+	shift 2
+	for s in "$@"; do
+		case $s in
+		"CPU1 Temp") printf '%-16s | %s\n' "$s" "${MOCK_CPU1:-50}" ;;
+		"CPU2 Temp") printf '%-16s | %s\n' "$s" "${MOCK_CPU2:-48}" ;;
+		*) exit 1 ;;
+		esac
+	done
+	;;
+raw) exit 0 ;;
+*) exit 1 ;;
+esac

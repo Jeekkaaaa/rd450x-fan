@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# rd450x-fan — регулятор корпусных вентиляторов Lenovo RD450X по температуре.
+#   rd450x-fan            работать (так её запускает служба systemd)
+#   rd450x-fan status     показать температуры и скорость, которую выбрал бы регулятор
+#   rd450x-fan set <0-100> один раз задать скорость вручную
+#   rd450x-fan version
+# При ошибке чтения датчиков и при остановке вентиляторы уходят на 100%.
+set -u
+VERSION=dev
+LIB=${RD450X_FAN_LIB:-/usr/local/lib/rd450x-fan}
+CONF=${RD450X_FAN_CONF:-/etc/default/rd450x-fan}
+
+# Значения по умолчанию; файл настроек их переопределяет.
+CPU_LOW=60 CPU_HIGH=80
+HDD_LOW=56 HDD_HIGH=60
+MIN_PCT=20 MAX_PCT=100
+STEP=5 HOLD=180 RESEND=300 INTERVAL=15
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+for f in control sensors bmc; do
+	# shellcheck source=/dev/null
+	. "$LIB/$f.sh" || { echo "нет $LIB/$f.sh" >&2; exit 1; }
+done
+
+log() { echo "$*"; }
+
+cmd_status() {
+	local cpu hdd
+	cpu=$(cpu_max) || { echo "процессоры: BMC не отвечает"; return 1; }
+	hdd=$(disk_max)
+	echo "процессоры: $cpu °C (кривая $CPU_LOW..$CPU_HIGH °C)"
+	echo "диски:      $hdd °C (кривая $HDD_LOW..$HDD_HIGH °C)"
+	echo "скорость:   $(target "$cpu" "$hdd")% (пределы $MIN_PCT..$MAX_PCT%)"
+}
+
+cmd_run() {
+	local cur=-1 last=0 since=-1 cpu hdd want act
+	send() {
+		if fan_set "$1"; then
+			cur=$1 last=$SECONDS
+		else
+			log "ошибка: BMC не принял скорость $1%"
+			cur=-1
+		fi
+	}
+	trap 'send 100; log "остановлен, вентиляторы 100%"; exit 0' TERM INT
+	log "запущен: CPU $CPU_LOW..$CPU_HIGH °C, диски $HDD_LOW..$HDD_HIGH °C, $MIN_PCT..$MAX_PCT%"
+	while :; do
+		if cpu=$(cpu_max); then
+			hdd=$(disk_max)
+			want=$(target "$cpu" "$hdd")
+			read -r act since <<<"$(decide "$cur" "$want" "$since" "$SECONDS" "$last")"
+			case $act in
+			set)
+				log "CPU $cpu °C, диски $hdd °C → $want%"
+				send "$want"
+				;;
+			resend) send "$cur" ;;
+			esac
+		else
+			[ "$cur" != 100 ] && log "датчики не читаются → 100%"
+			send 100
+			since=-1
+		fi
+		sleep "$INTERVAL" &
+		wait $!
+	done
+}
+
+case ${1:-run} in
+run) cmd_run ;;
+status) cmd_status ;;
+set)
+	[[ ${2:-} =~ ^[0-9]+$ && $2 -le 100 ]] || { echo "использование: rd450x-fan set <0-100>" >&2; exit 2; }
+	fan_set "$2" && echo "скорость $2%" || { echo "BMC не принял команду" >&2; exit 1; }
+	;;
+version) echo "rd450x-fan $VERSION" ;;
+*)
+	echo "использование: rd450x-fan [run|status|set <0-100>|version]" >&2
+	exit 2
+	;;
+esac

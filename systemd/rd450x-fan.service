@@ -1,0 +1,14 @@
+[Unit]
+Description=Регулятор вентиляторов Lenovo RD450X по температуре (IPMI)
+After=systemd-modules-load.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/rd450x-fan run
+# Если служба упала или остановлена — вентиляторы на 100%.
+ExecStopPost=-/usr/local/sbin/rd450x-fan set 100
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
