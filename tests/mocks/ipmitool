@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Подставной ipmitool для тестов. Пишет вызовы в $MOCK_LOG.
 #   MOCK_CPU1, MOCK_CPU2 — температуры; MOCK_IPMI_FAIL=1 — BMC не отвечает.
+#   Вентиляторы: скорость из последней команды raw хранится в $MOCK_STATE;
+#   MOCK_RPM_MAX — обороты на 100%, MOCK_STALL_PCT — ниже этой скорости вентилятор встаёт,
+#   MOCK_FAN_IGNORE=1 — плата не слушается команды (всегда полные обороты).
 echo "$*" >>"${MOCK_LOG:-/dev/null}"
 [ "${MOCK_IPMI_FAIL:-0}" = 1 ] && { echo "Error: Unable to establish IPMI" >&2; exit 1; }
+state=${MOCK_STATE:-/dev/null}
 case $1 in
 sensor)
 	[ "$2" = reading ] || exit 1
@@ -15,6 +19,20 @@ sensor)
 		esac
 	done
 	;;
-raw) exit 0 ;;
+raw)
+	[ "$state" != /dev/null ] && printf '%d\n' "${!#}" >"$state"
+	exit 0
+	;;
+sdr)
+	pct=$(cat "$state" 2>/dev/null || echo 100)
+	max=${MOCK_RPM_MAX:-2050}
+	if [ "${MOCK_FAN_IGNORE:-0}" = 1 ]; then rpm=$max
+	elif [ "$pct" -lt "${MOCK_STALL_PCT:-12}" ]; then rpm=0
+	else rpm=$((max * (30 + pct * 7 / 10) / 100)); fi
+	printf 'System Fan1      | 40h | ok  | 29.1 | %s RPM\n' "$rpm"
+	printf 'System Fan2      | 41h | ok  | 29.1 | %s RPM\n' "$((rpm > 0 ? rpm + 82 : 0))"
+	printf 'System Fan3      | 42h | lcr | 29.1 | 0 RPM\n'
+	printf 'System Fan4      | 43h | ns  | 29.1 | Disabled\n'
+	;;
 *) exit 1 ;;
 esac

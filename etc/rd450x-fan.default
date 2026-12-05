@@ -5,7 +5,7 @@ CPU_LOW=60
 CPU_HIGH=80
 HDD_LOW=56
 HDD_HIGH=60
-MIN_PCT=20
+MIN_PCT=20     # подбирается командой rd450x-fan calibrate
 MAX_PCT=100
 
 # Снижать скорость только после HOLD секунд без нагрева и не меньше чем на STEP процентов.

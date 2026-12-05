@@ -14,6 +14,9 @@
 #   RD450X_FAN_ROOT      корень установки (для тестов), по умолчанию /
 #   RD450X_FAN_NO_DEPS=1    не ставить пакеты
 #   RD450X_FAN_NO_SYSTEMD=1 не трогать systemd и не проверять BMC
+#   RD450X_FAN_NO_TESTS=1   не прогонять тесты перед установкой
+#   RD450X_FAN_CALIBRATE    1 — подобрать минимальную скорость и при обновлении,
+#                           0 — не подбирать; по умолчанию — только при первой установке
 set -euo pipefail
 
 REPO=${RD450X_FAN_REPO:-https://github.com/Jeekkaaaa/rd450x-fan}
@@ -104,16 +107,29 @@ else
 	tar -xzf "$work/$ASSET" -C "$work"
 	src=$work/rd450x-fan
 fi
-for f in bin/rd450x-fan lib/control.sh lib/sensors.sh lib/bmc.sh etc/rd450x-fan.default systemd/rd450x-fan.service; do
+for f in bin/rd450x-fan lib/control.sh lib/sensors.sh lib/bmc.sh lib/fans.sh lib/calibrate.sh \
+	etc/rd450x-fan.default systemd/rd450x-fan.service; do
 	[ -f "$src/$f" ] || die "в выпуске нет $f"
 done
+
+# Тесты логики на этой машине: та же bash, awk и coreutils, что будут у службы.
+if [ "${RD450X_FAN_NO_TESTS:-0}" != 1 ] && [ -x "$src/tests/run.sh" ]; then
+	say "Прогоняю тесты"
+	if ! "$src/tests/run.sh" >"$work/tests.log" 2>&1; then
+		grep -E 'FAIL|проверок' "$work/tests.log" >&2 || tail -20 "$work/tests.log" >&2
+		die "тесты не прошли на этой системе: ничего не установлено"
+	fi
+	tail -1 "$work/tests.log"
+fi
 
 say "Копирую файлы"
 install -d "$LIB" "$(dirname "$BIN")" "$(dirname "$CONF")" "$(dirname "$UNIT")"
 install -m 0644 "$src"/lib/*.sh "$LIB/"
 install -m 0755 "$src/bin/rd450x-fan" "$BIN"
 install -m 0644 "$src/systemd/rd450x-fan.service" "$UNIT"
+first=1
 if [ -f "$CONF" ]; then
+	first=0
 	install -m 0644 "$src/etc/rd450x-fan.default" "$CONF.new"
 	echo "настройки $CONF оставлены как есть; новые значения по умолчанию — в $CONF.new"
 else
@@ -121,12 +137,29 @@ else
 fi
 
 if use_systemd; then
+	systemctl daemon-reload
 	say "Проверяю связь с BMC"
 	if ! RD450X_FAN_LIB=$LIB "$BIN" status; then
 		die "BMC не отвечает по локальному IPMI (/dev/ipmi0). Служба не включена: вентиляторы остались под управлением BMC"
 	fi
+	cal=${RD450X_FAN_CALIBRATE:-}
+	[ -z "$cal" ] && { [ "$first" = 1 ] || ! grep -q '^CALIBRATED=' "$CONF"; } && cal=1
+	if [ "$cal" = 1 ]; then
+		say "Подбираю минимальную скорость под эти вентиляторы (около двух минут, будет шумно)"
+		rc=0
+		RD450X_FAN_LIB=$LIB "$BIN" calibrate || rc=$?
+		case $rc in
+		0) ;;
+		4) warn "подбор прерван: горячо или BMC не ответил. Оставляю MIN_PCT из настроек, повторить: rd450x-fan calibrate" ;;
+		*)
+			systemctl disable --now rd450x-fan.service >/dev/null 2>&1 || true
+			"$BIN" set 100 >/dev/null 2>&1 || true
+			die "подбор не удался (код $rc). Служба не включена, вентиляторами управляет BMC"
+			;;
+		esac
+	fi
+
 	say "Включаю службу"
-	systemctl daemon-reload
 	systemctl enable rd450x-fan.service >/dev/null 2>&1
 	systemctl restart rd450x-fan.service
 	sleep 3
@@ -135,6 +168,7 @@ fi
 
 say "Готово: $(RD450X_FAN_LIB=$LIB "$BIN" version 2>/dev/null || echo rd450x-fan)"
 echo "  состояние:  rd450x-fan status"
+echo "  подбор:     rd450x-fan calibrate"
 echo "  журнал:     journalctl -u rd450x-fan -f"
 echo "  настройки:  $CONF (после правки systemctl restart rd450x-fan)"
 echo "  удалить:    bash install.sh --uninstall"

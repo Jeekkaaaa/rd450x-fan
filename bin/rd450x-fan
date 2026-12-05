@@ -3,6 +3,7 @@
 #   rd450x-fan            работать (так её запускает служба systemd)
 #   rd450x-fan status     показать температуры и скорость, которую выбрал бы регулятор
 #   rd450x-fan set <0-100> один раз задать скорость вручную
+#   rd450x-fan calibrate  подобрать минимальную скорость под эти вентиляторы (≈2 минуты)
 #   rd450x-fan version
 # При ошибке чтения датчиков и при остановке вентиляторы уходят на 100%.
 set -u
@@ -17,7 +18,7 @@ MIN_PCT=20 MAX_PCT=100
 STEP=5 HOLD=180 RESEND=300 INTERVAL=15
 # shellcheck source=/dev/null
 [ -r "$CONF" ] && . "$CONF"
-for f in control sensors bmc; do
+for f in control sensors bmc fans calibrate; do
 	# shellcheck source=/dev/null
 	. "$LIB/$f.sh" || { echo "нет $LIB/$f.sh" >&2; exit 1; }
 done
@@ -67,6 +68,24 @@ cmd_run() {
 	done
 }
 
+cmd_calibrate() {
+	local was_active=0 rc
+	[ -w "$CONF" ] || { echo "нет доступа на запись к $CONF (нужен root)" >&2; return 1; }
+	if command -v systemctl >/dev/null && systemctl is-active --quiet rd450x-fan 2>/dev/null; then
+		was_active=1
+		systemctl stop rd450x-fan
+	fi
+	echo "подбор минимальной скорости: вентиляторы будут менять обороты около двух минут"
+	calibrate "$CONF"
+	rc=$?
+	# После неудачи (вентиляторов не видно, команда не действует) службу не поднимаем:
+	# она остаётся остановленной, вентиляторы — на 100%. При перегреве служба нужна.
+	if [ "$was_active" = 1 ] && { [ $rc = 0 ] || [ $rc = 4 ]; }; then
+		systemctl start rd450x-fan
+	fi
+	return $rc
+}
+
 case ${1:-run} in
 run) cmd_run ;;
 status) cmd_status ;;
@@ -74,9 +93,10 @@ set)
 	[[ ${2:-} =~ ^[0-9]+$ && $2 -le 100 ]] || { echo "использование: rd450x-fan set <0-100>" >&2; exit 2; }
 	fan_set "$2" && echo "скорость $2%" || { echo "BMC не принял команду" >&2; exit 1; }
 	;;
+calibrate) cmd_calibrate ;;
 version) echo "rd450x-fan $VERSION" ;;
 *)
-	echo "использование: rd450x-fan [run|status|set <0-100>|version]" >&2
+	echo "использование: rd450x-fan [run|status|set <0-100>|calibrate|version]" >&2
 	exit 2
 	;;
 esac

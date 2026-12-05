@@ -4,6 +4,13 @@
 set -u
 cd "$(dirname "$0")/.."
 REPO=$PWD
+# Тесты не зависят от окружения: переменные установщика и программы сбрасываются.
+unset RD450X_FAN_TARBALL RD450X_FAN_REPO RD450X_FAN_FORCE RD450X_FAN_ROOT RD450X_FAN_DMI \
+	RD450X_FAN_NO_DEPS RD450X_FAN_NO_SYSTEMD RD450X_FAN_NO_TESTS RD450X_FAN_CALIBRATE \
+	RD450X_FAN_LIB RD450X_FAN_CONF
+# Установщик сам гоняет тесты; вложенный прогон не повторяет раздел, который запускает установщик с тестами.
+NESTED=${RD450X_FAN_TESTING:-0}
+export RD450X_FAN_TESTING=1
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export PATH="$REPO/tests/mocks:$PATH" MOCK_LOG=$T/ipmi.log
@@ -25,6 +32,10 @@ section() { printf '%s\n' "$*"; }
 . lib/sensors.sh
 # shellcheck source=/dev/null
 . lib/bmc.sh
+# shellcheck source=/dev/null
+. lib/fans.sh
+# shellcheck source=/dev/null
+. lib/calibrate.sh
 
 section "кривая"
 eq "ниже порога" 20 "$(curve 40 60 80 20 100)"
@@ -94,7 +105,7 @@ run_bin set 150 >/dev/null 2>&1 && bad "set 150 должен отказать" |
 : >"$MOCK_LOG"
 run_bin set 40 >/dev/null
 eq "set 40" "raw 0x2e 0x30 00 00 0x28" "$(cat "$MOCK_LOG")"
-eq "version" "rd450x-fan dev" "$(run_bin version)"
+has "version" "rd450x-fan " "$(run_bin version)"
 
 section "служба: работа и остановка"
 : >"$MOCK_LOG"
@@ -119,15 +130,63 @@ wait $pid 2>/dev/null
 eq "сразу 100%" "raw 0x2e 0x30 00 00 0x64" "$(grep '^raw' "$MOCK_LOG" | head -1)"
 has "журнал ошибки" "датчики не читаются" "$(cat "$T/run.out")"
 
+section "обороты вентиляторов"
+export MOCK_STATE=$T/state
+echo 100 >"$MOCK_STATE"
+rpms=$(fan_rpms)
+eq "видны два вращающихся и пустой" "System Fan1|2050 System Fan2|2132 System Fan3|0" "$(tr '\n' ' ' <<<"$rpms" | sed 's/ $//')"
+eq "наименьшие среди выбранных" 2050 "$(fan_min_of "$rpms" "System Fan1,System Fan2")"
+eq "чужие имена не считаются" 0 "$(fan_min_of "$rpms" "CPU Fan1")"
+MOCK_IPMI_FAIL=1 fan_rpms >/dev/null && bad "BMC молчит — должна быть ошибка" || ok
+
+section "подбор: выбор минимума"
+eq "до первой остановки" 20 "$(pick_min "100:2050 50:1300 20:820 15:700 10:0" 400 5)"
+eq "все шаги прошли" 15 "$(pick_min "100:2050 50:1300 10:600" 400 5)"
+eq "порог оборотов" 55 "$(pick_min "100:2050 50:450 40:390" 400 5)"
+pick_min "100:300 50:200" 400 5 >/dev/null && bad "ни один шаг не прошёл — должна быть ошибка" || ok
+eq "не выше 100" 100 "$(pick_min "100:2050 70:100" 400 5)"
+command_works 2050 1300 && ok || bad "1300 из 2050 — команда действует"
+command_works 2050 1990 && bad "1990 из 2050 — команда не действует" || ok
+command_works 0 0 && bad "нет оборотов — не действует" || ok
+
+section "подбор: прогон на подставной плате"
+CAL_SETTLE=0
+CPU_HIGH=80 HDD_HIGH=60 DISKS="$T/dev/sda"
+cal_run() { # cal_run <переменные…> → код, в $T/cal.out — вывод, в $T/cal.conf — настройки
+	printf 'MIN_PCT=20\n' >"$T/cal.conf"
+	echo 100 >"$MOCK_STATE"
+	env "$@" bash -c '. lib/control.sh; . lib/sensors.sh; . lib/bmc.sh; . lib/fans.sh; . lib/calibrate.sh;
+		CPU_HIGH=80 HDD_HIGH=60 CAL_SETTLE=0 calibrate "$0"' "$T/cal.conf" >"$T/cal.out" 2>&1
+}
+cal_run MOCK_STALL_PCT=12; rc=$?
+eq "обычные вентиляторы: код" 0 "$rc"
+has "обычные: минимум 15+5" "MIN_PCT=20" "$(cat "$T/cal.conf")"
+has "обычные: ход записан" "CALIBRATED=" "$(cat "$T/cal.conf")"
+eq "обычные: итоговая скорость" 20 "$(cat "$MOCK_STATE")"
+cal_run MOCK_STALL_PCT=30
+has "встают на 25%: минимум 30+5" "MIN_PCT=35" "$(cat "$T/cal.conf")"
+cal_run MOCK_RPM_MAX=900
+has "медленные вентиляторы: минимум 25+5" "MIN_PCT=30" "$(cat "$T/cal.conf")"
+cal_run MOCK_FAN_IGNORE=1; rc=$?
+eq "плата не слушается: код" 3 "$rc"
+eq "плата не слушается: 100%" 100 "$(cat "$MOCK_STATE")"
+has "плата не слушается: настройки не тронуты" "MIN_PCT=20" "$(cat "$T/cal.conf")"
+cal_run MOCK_CPU1=85; rc=$?
+eq "перегрев: код" 4 "$rc"
+eq "перегрев: 100%" 100 "$(cat "$MOCK_STATE")"
+cal_run MOCK_RPM_MAX=0; rc=$?
+eq "нет вентиляторов: код" 2 "$rc"
+unset MOCK_STATE
+
 section "установщик"
 R=$T/root
 mkdir -p "$R"
 echo RD450X >"$T/board"
 echo "ThinkSystem SR650" >"$T/board-other"
-inst() { RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 bash "$@"; }
+inst() { RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 bash "$@"; }
 inst install.sh >"$T/inst.out" 2>&1 || bad "установка из клона: $(tail -3 "$T/inst.out")"
 for f in usr/local/sbin/rd450x-fan usr/local/lib/rd450x-fan/control.sh usr/local/lib/rd450x-fan/sensors.sh \
-	usr/local/lib/rd450x-fan/bmc.sh etc/default/rd450x-fan etc/systemd/system/rd450x-fan.service; do
+	usr/local/lib/rd450x-fan/bmc.sh usr/local/lib/rd450x-fan/fans.sh usr/local/lib/rd450x-fan/calibrate.sh etc/default/rd450x-fan etc/systemd/system/rd450x-fan.service; do
 	[ -f "$R/$f" ] && ok || bad "нет $f"
 done
 [ -x "$R/usr/local/sbin/rd450x-fan" ] && ok || bad "программа не исполняемая"
@@ -135,10 +194,10 @@ echo "MIN_PCT=33" >>"$R/etc/default/rd450x-fan"
 inst install.sh >"$T/inst.out" 2>&1 || bad "повторная установка"
 has "обновление не трогает настройки" "MIN_PCT=33" "$(cat "$R/etc/default/rd450x-fan")"
 [ -f "$R/etc/default/rd450x-fan.new" ] && ok || bad "нет rd450x-fan.new"
-RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
+RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
 	bash install.sh >"$T/inst.out" 2>&1 && bad "чужая плата должна отказать" || ok
 has "понятная причина отказа" "а не RD450X" "$(cat "$T/inst.out")"
-RD450X_FAN_FORCE=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
+RD450X_FAN_FORCE=1 RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
 	bash install.sh >"$T/inst.out" 2>&1 && ok || bad "RD450X_FAN_FORCE=1 должен ставить"
 inst install.sh --uninstall >"$T/inst.out" 2>&1 || bad "удаление"
 [ ! -e "$R/usr/local/sbin/rd450x-fan" ] && [ ! -e "$R/usr/local/lib/rd450x-fan" ] && ok || bad "файлы не удалены"
@@ -146,13 +205,28 @@ inst install.sh --uninstall >"$T/inst.out" 2>&1 || bad "удаление"
 inst install.sh --purge >"$T/inst.out" 2>&1 || bad "полное удаление"
 [ ! -e "$R/etc/default/rd450x-fan" ] && ok || bad "--purge не удалил настройки"
 
+if [ "$NESTED" = 0 ]; then
+section "установщик: тесты перед установкой"
+rm -rf "$R" && mkdir -p "$R"
+cp -r "$REPO" "$T/broken"
+rm -rf "$T/broken/.git" "$T/broken/dist"
+sed -i 's/^\t\techo "\$min"$/\t\techo 999/' "$T/broken/lib/control.sh"
+RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
+	bash "$T/broken/install.sh" >"$T/inst.out" 2>&1 && bad "сломанная логика должна остановить установку" || ok
+has "причина — тесты" "тесты не прошли" "$(cat "$T/inst.out")"
+[ ! -e "$R/usr/local/sbin/rd450x-fan" ] && ok || bad "после проваленных тестов что-то установилось"
+fi
+
+if [ -x scripts/build.sh ]; then
 section "установщик: из архива выпуска"
 scripts/build.sh v9.9.9 >/dev/null
 rm -rf "$R" && mkdir -p "$R"
 (cd "$T" && RD450X_FAN_TARBALL=$REPO/dist/rd450x-fan.tar.gz inst "$REPO/dist/install.sh") >"$T/inst.out" 2>&1 ||
 	bad "установка из архива: $(tail -3 "$T/inst.out")"
 eq "версия из архива" "rd450x-fan v9.9.9" "$(RD450X_FAN_LIB=$R/usr/local/lib/rd450x-fan "$R/usr/local/sbin/rd450x-fan" version)"
+[ -d "$R/usr/local/lib/rd450x-fan" ] && [ -f "$REPO/dist/rd450x-fan/tests/run.sh" ] && ok || bad "в архиве нет тестов"
 rm -rf dist
+fi
 
 echo
 if [ "$fail" -eq 0 ]; then

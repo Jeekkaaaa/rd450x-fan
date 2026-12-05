@@ -14,7 +14,7 @@ On a host with an RD450X board (Proxmox VE, Debian, Ubuntu, Fedora/RHEL family, 
 curl -fsSL https://github.com/Jeekkaaaa/rd450x-fan/releases/latest/download/install.sh | bash
 ```
 
-The installer adds `ipmitool` and `smartmontools`, checks that the board is an RD450X and that the BMC responds, then enables the service. Running it again updates the program and keeps your settings.
+The installer adds `ipmitool` and `smartmontools`, checks that the board is an RD450X, runs the test suite on your machine, checks that the BMC responds, finds the lowest fan speed your fans can hold (about two minutes, it gets loud), and only then enables the service. Running it again updates the program and keeps your settings and calibration.
 
 Install it on the host itself, not in a container or VM: the service needs local IPMI (`/dev/ipmi0`).
 
@@ -24,6 +24,7 @@ Install it on the host itself, not in a container or VM: the service needs local
 rd450x-fan status              # temperatures and the speed the controller picks
 journalctl -u rd450x-fan -f    # log: only speed changes are written
 rd450x-fan set 50              # set a speed once by hand (the service will override it)
+rd450x-fan calibrate           # find the minimum speed for your fans again
 systemctl stop rd450x-fan      # stop: fans go back to 100%
 ```
 
@@ -33,13 +34,17 @@ Settings live in `/etc/default/rd450x-fan`; run `systemctl restart rd450x-fan` a
 |---|---|---|
 | `CPU_LOW`, `CPU_HIGH` | 60, 80 °C | curve for the hottest CPU |
 | `HDD_LOW`, `HDD_HIGH` | 56, 60 °C | curve for the hottest disk |
-| `MIN_PCT`, `MAX_PCT` | 20, 100 % | speed limits |
+| `MIN_PCT`, `MAX_PCT` | 20, 100 % | speed limits (`MIN_PCT` is set by calibration) |
 | `HOLD` | 180 s | lower the speed only after this long without heating |
 | `STEP` | 5 % | smaller decreases are not sent |
 | `RESEND` | 300 s | repeat the command (after a reset the BMC goes back to 100%) |
 | `INTERVAL` | 15 s | how often to measure |
 
 Below the low threshold the speed is `MIN_PCT`, above the high one `MAX_PCT`, linear in between. The higher of the CPU and disk curves wins.
+
+## Calibration
+
+`rd450x-fan calibrate` steps the fans through 100, 70, 50, 40, 30, 25, 20, 15 and 10%, waits for the speed to settle and reads the RPM from the BMC. The minimum is the lowest step where every spinning fan still does at least 400 RPM, plus 5%. It is written to `MIN_PCT` in the settings, with the measurements in `CALIBRATED`. If the fans barely slow down at 50%, the speed command does not work on this board and the service is not enabled. If a CPU or disk reaches its upper threshold during calibration, the fans go to 100% and calibration stops.
 
 ## Safety
 
