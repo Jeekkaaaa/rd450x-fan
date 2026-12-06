@@ -36,6 +36,8 @@ section() { printf '%s\n' "$*"; }
 . lib/fans.sh
 # shellcheck source=/dev/null
 . lib/calibrate.sh
+# shellcheck source=/dev/null
+. lib/thresholds.sh
 
 section "кривая"
 eq "ниже порога" 20 "$(curve 40 60 80 20 100)"
@@ -186,7 +188,8 @@ CPU_HIGH=80 HDD_HIGH=60 DISKS="$T/dev/sda"
 cal_run() { # cal_run <переменные…> → код, в $T/cal.out — вывод, в $T/cal.conf — настройки
 	printf 'MIN_PCT=20\n' >"$T/cal.conf"
 	echo 100 >"$MOCK_STATE"
-	env "$@" bash -c '. lib/control.sh; . lib/sensors.sh; . lib/bmc.sh; . lib/fans.sh; . lib/calibrate.sh;
+	rm -rf "$T/limits"
+	env MOCK_LIMITS="$T/limits" "$@" bash -c '. lib/control.sh; . lib/sensors.sh; . lib/bmc.sh; . lib/fans.sh; . lib/calibrate.sh; . lib/thresholds.sh;
 		CPU_HIGH=80 HDD_HIGH=60 CAL_SETTLE=0 calibrate "$0"' "$T/cal.conf" >"$T/cal.out" 2>&1
 }
 cal_run MOCK_STALL_PCT=12; rc=$?
@@ -194,6 +197,11 @@ eq "обычные вентиляторы: код" 0 "$rc"
 has "обычные: минимум 15+5" "MIN_PCT=20" "$(cat "$T/cal.conf")"
 has "обычные: ход записан" "CALIBRATED=" "$(cat "$T/cal.conf")"
 eq "обычные: итоговая скорость" 20 "$(cat "$MOCK_STATE")"
+eq "обычные: порог Fan1 под 902 об/мин" 721 "$(cat "$T/limits/System Fan1" 2>/dev/null)"
+has "обычные: прежние пороги записаны" 'WARN_ORIG="System Fan1=820;System Fan2=820"' "$(cat "$T/cal.conf")"
+has "обычные: пороги проверены" "WARN_CHECKED=" "$(cat "$T/cal.conf")"
+cal_run MOCK_STALL_PCT=12 WARN_ADJUST=0
+[ ! -d "$T/limits" ] && ok || bad "WARN_ADJUST=0: пороги трогать нельзя"
 cal_run MOCK_STALL_PCT=30
 has "встают на 25%: минимум 30+5" "MIN_PCT=35" "$(cat "$T/cal.conf")"
 cal_run MOCK_RPM_MAX=900
@@ -209,6 +217,31 @@ cal_run MOCK_RPM_MAX=0; rc=$?
 eq "нет вентиляторов: код" 2 "$rc"
 unset MOCK_STATE
 
+section "предупредительный порог"
+eq "ровно на пороге" 656 "$(warn_target 820 820 492)"
+eq "на ступень выше" 721 "$(warn_target 902 820 492)"
+warn_target 1200 820 492 >/dev/null; eq "далеко от порога — не трогать" 1 "$?"
+warn_target 600 820 492 >/dev/null; eq "упёрлись бы в аварийный" 2 "$?"
+warn_target 820 - 492 >/dev/null; eq "порога нет" 1 "$?"
+export MOCK_LIMITS=$T/wl
+printf 'MIN_PCT=15\n' >"$T/w.conf"
+low=$'System Fan1|820\nSystem Fan2|902\nSystem Fan3|0'
+out=$(warn_adjust "$T/w.conf" "$low")
+has "сказал, что поменял" "System Fan1: предупредительный порог 820 → 656" "$out"
+eq "Fan2" 721 "$(cat "$T/wl/System Fan2")"
+[ ! -f "$T/wl/System Fan3" ] && ok || bad "стоящий вентилятор не трогать"
+has "прежние записаны" 'WARN_ORIG="System Fan1=820;System Fan2=820"' "$(cat "$T/w.conf")"
+: >"$MOCK_LOG"
+warn_adjust "$T/w.conf" "$low" >/dev/null
+grep -q thresh "$MOCK_LOG" && bad "повторный прогон не должен менять пороги" || ok
+eq "прежние не перезаписаны" 1 "$(grep -c '^WARN_ORIG="System Fan1=820;System Fan2=820"$' "$T/w.conf")"
+out=$(warn_restore "$T/w.conf")
+eq "возвращён Fan1" 820 "$(cat "$T/wl/System Fan1")"
+eq "возвращён Fan2" 820 "$(cat "$T/wl/System Fan2")"
+grep -q '^WARN_ORIG=' "$T/w.conf" && bad "WARN_ORIG должен исчезнуть" || ok
+WARN_ADJUST=0 warn_adjust "$T/w.conf" "$low"; [ ! -s "$T/wl/x" ] && ! grep -q WARN_ORIG "$T/w.conf" && ok || bad "WARN_ADJUST=0"
+unset MOCK_LIMITS
+
 section "установщик"
 R=$T/root
 mkdir -p "$R"
@@ -217,7 +250,7 @@ echo "ThinkSystem SR650" >"$T/board-other"
 inst() { RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 bash "$@"; }
 inst install.sh >"$T/inst.out" 2>&1 || bad "установка из клона: $(tail -3 "$T/inst.out")"
 for f in usr/local/sbin/rd450x-fan usr/local/lib/rd450x-fan/control.sh usr/local/lib/rd450x-fan/sensors.sh \
-	usr/local/lib/rd450x-fan/bmc.sh usr/local/lib/rd450x-fan/fans.sh usr/local/lib/rd450x-fan/calibrate.sh etc/default/rd450x-fan etc/systemd/system/rd450x-fan.service; do
+	usr/local/lib/rd450x-fan/bmc.sh usr/local/lib/rd450x-fan/fans.sh usr/local/lib/rd450x-fan/calibrate.sh usr/local/lib/rd450x-fan/thresholds.sh etc/default/rd450x-fan etc/systemd/system/rd450x-fan.service; do
 	[ -f "$R/$f" ] && ok || bad "нет $f"
 done
 [ -x "$R/usr/local/sbin/rd450x-fan" ] && ok || bad "программа не исполняемая"
@@ -230,7 +263,11 @@ RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FA
 has "понятная причина отказа" "а не RD450X" "$(cat "$T/inst.out")"
 RD450X_FAN_FORCE=1 RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
 	bash install.sh >"$T/inst.out" 2>&1 && ok || bad "RD450X_FAN_FORCE=1 должен ставить"
+echo 'WARN_ORIG="System Fan1=820"' >>"$R/etc/default/rd450x-fan"
+: >"$MOCK_LOG"
 inst install.sh --uninstall >"$T/inst.out" 2>&1 || bad "удаление"
+has "удаление возвращает порог" "sensor thresh System Fan1 lnc 820" "$(cat "$MOCK_LOG")"
+grep -q '^WARN_ORIG=' "$R/etc/default/rd450x-fan" && bad "после возврата WARN_ORIG остался" || ok
 [ ! -e "$R/usr/local/sbin/rd450x-fan" ] && [ ! -e "$R/usr/local/lib/rd450x-fan" ] && ok || bad "файлы не удалены"
 [ -f "$R/etc/default/rd450x-fan" ] && ok || bad "--uninstall удалил настройки"
 inst install.sh --purge >"$T/inst.out" 2>&1 || bad "полное удаление"

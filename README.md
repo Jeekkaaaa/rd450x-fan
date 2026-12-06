@@ -41,12 +41,18 @@ Settings live in `/etc/default/rd450x-fan`; run `systemctl restart rd450x-fan` a
 | `INTERVAL` | 15 s | how often to measure |
 | `FAIL_LIMIT` | 3 | go to 100% only after this many failed readings in a row |
 | `RETRY_DELAY` | 1 s | a failed reading is retried once after this pause |
+| `WARN_ADJUST` | 1 | lower the BMC fan warning threshold under the minimum speed (0 — leave BMC thresholds alone) |
+| `WARN_RATIO` | 80 % | the new warning threshold as a share of the RPM at the minimum speed |
 
 Below the low threshold the speed is `MIN_PCT`, above the high one `MAX_PCT`, linear in between. The higher of the CPU and disk curves wins.
 
 ## Calibration
 
 `rd450x-fan calibrate` steps the fans through 100, 70, 50, 40, 30, 25, 20, 15 and 10%, waits for the speed to settle and reads the RPM from the BMC. The minimum is the lowest step where every spinning fan still does at least 400 RPM, plus 5%. It is written to `MIN_PCT` in the settings, with the measurements in `CALIBRATED`. If the fans barely slow down at 50%, the speed command does not work on this board and the service is not enabled. If a CPU or disk reaches its upper threshold during calibration, the fans go to 100% and calibration stops.
+
+## BMC warning threshold
+
+At the minimum speed the fans can sit exactly on the BMC's factory warning threshold (on the RD450X: 820 RPM at 15%). The BMC raises an alarm when the reading is not above the threshold, and the sensor reads in 82 RPM steps, so the BMC event log fills up with "below threshold / back to normal" pairs. After calibration the service lowers the Lower Non-Critical threshold of each such fan to `WARN_RATIO` % of its RPM at the minimum speed. The Lower Critical threshold is not touched, so the BMC still notices a stopped fan. The previous values are stored in `WARN_ORIG` and restored on uninstall. Without a new calibration: `rd450x-fan thresholds`. After an update the installer runs this check once.
 
 ## Safety
 
