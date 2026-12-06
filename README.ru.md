@@ -76,6 +76,10 @@ curl -fsSL https://github.com/Jeekkaaaa/rd450x-fan/releases/latest/download/inst
 
 Устройство и тесты — в [docs/устройство.md](docs/устройство.md) и [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Поддержать проект
+
+Если rd450x-fan сэкономил вам время, можно [угостить автора кофе на Ko-fi](https://ko-fi.com/jeekkaaaa).
+
 ## Лицензия
 
 Все права защищены, см. [LICENSE](LICENSE). Исходный код открыт для ознакомления; ставить и пользоваться можно официальным установщиком.
