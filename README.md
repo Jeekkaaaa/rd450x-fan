@@ -73,7 +73,7 @@ The speed command `ipmitool raw 0x2e 0x30 00 00 <percent>` is a Lenovo OEM comma
 
 ## Development
 
-How it works and how to run the tests: [docs/устройство.md](docs/устройство.md) and [CONTRIBUTING.md](CONTRIBUTING.md) (in Russian). Tests: `tests/run.sh`, no hardware needed.
+How it works and how to run the tests: [docs/architecture.md](docs/architecture.md); development rules: [CONTRIBUTING.md](CONTRIBUTING.md) (in Russian). Tests: `tests/run.sh`, no hardware needed.
 
 ## Support
 
