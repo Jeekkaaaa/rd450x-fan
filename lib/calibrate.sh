@@ -1,5 +1,5 @@
 # Подбор минимальной скорости под вентиляторы конкретного сервера.
-# Нужны lib/fans.sh, lib/bmc.sh, lib/sensors.sh.
+# Нужны lib/fans.sh, lib/bmc.sh, lib/sensors.sh, lib/thresholds.sh.
 
 CAL_STEPS=${CAL_STEPS:-100 70 50 40 30 25 20 15 10}
 CAL_SETTLE=${CAL_SETTLE:-10}       # секунд на то, чтобы обороты устоялись
@@ -88,4 +88,15 @@ calibrate() {
 	conf_set "$conf" MIN_PCT "$min"
 	conf_set "$conf" CALIBRATED "\"$(date +%F) $res\""
 	echo "минимальная скорость: $min% (записано в $conf)"
+	sleep "$CAL_SETTLE"
+	warn_fit "$conf" "$names"
+}
+
+# warn_fit <файл настроек> <имена> — замерить обороты на текущей скорости и подогнать пороги BMC.
+warn_fit() {
+	local low
+	[ "$WARN_ADJUST" = 1 ] || return 0
+	low=$(fan_rpms_low "$2") || { echo "BMC не отдал обороты: пороги не проверены"; return 0; }
+	warn_adjust "$1" "$low"
+	conf_set "$1" WARN_CHECKED "$(date +%F)"
 }

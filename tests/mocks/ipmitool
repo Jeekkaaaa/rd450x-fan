@@ -5,6 +5,8 @@
 #   Вентиляторы: скорость из последней команды raw хранится в $MOCK_STATE;
 #   MOCK_RPM_MAX — обороты на 100%, MOCK_STALL_PCT — ниже этой скорости вентилятор встаёт,
 #   MOCK_FAN_IGNORE=1 — плата не слушается команды (всегда полные обороты).
+#   Пороги вентиляторов: предупредительный MOCK_LNC (820), аварийный 492; в каталоге
+#   MOCK_LIMITS — файл на датчик с порогом, который поставила команда sensor thresh.
 echo "$*" >>"${MOCK_LOG:-/dev/null}"
 [ "${MOCK_IPMI_FAIL:-0}" = 1 ] && { echo "Error: Unable to establish IPMI" >&2; exit 1; }
 # MOCK_FAIL_FILE — сколько ближайших чтений датчиков провалить (число в файле, уменьшается).
@@ -19,6 +21,17 @@ fi
 state=${MOCK_STATE:-/dev/null}
 case $1 in
 sensor)
+	if [ "$2" = get ]; then
+		lnc=${MOCK_LNC:-820}
+		[ -n "${MOCK_LIMITS:-}" ] && [ -f "$MOCK_LIMITS/$3" ] && lnc=$(cat "$MOCK_LIMITS/$3")
+		printf 'Sensor ID              : %s (0x40)\n Lower Critical        : 492.000\n Lower Non-Critical    : %s.000\n' "$3" "$lnc"
+		exit 0
+	fi
+	if [ "$2" = thresh ]; then
+		[ "$4" = lnc ] || exit 1
+		[ -n "${MOCK_LIMITS:-}" ] && mkdir -p "$MOCK_LIMITS" && echo "$5" >"$MOCK_LIMITS/$3"
+		exit 0
+	fi
 	[ "$2" = reading ] || exit 1
 	shift 2
 	for s in "$@"; do

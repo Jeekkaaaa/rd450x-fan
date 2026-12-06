@@ -44,6 +44,11 @@ uninstall() {
 		say "Останавливаю службу (вентиляторы вернутся на 100%)"
 		systemctl disable --now rd450x-fan.service >/dev/null 2>&1 || true
 	fi
+	if [ -r "$LIB/thresholds.sh" ] && grep -q '^WARN_ORIG=' "$CONF" 2>/dev/null; then
+		say "Возвращаю пороги BMC"
+		# shellcheck source=/dev/null
+		(. "$LIB/thresholds.sh" && warn_restore "$CONF") || warn "пороги BMC вернуть не удалось"
+	fi
 	rm -f "$BIN" "$UNIT"
 	rm -rf "$LIB"
 	use_systemd && systemctl daemon-reload
@@ -107,7 +112,7 @@ else
 	tar -xzf "$work/$ASSET" -C "$work"
 	src=$work/rd450x-fan
 fi
-for f in bin/rd450x-fan lib/control.sh lib/sensors.sh lib/bmc.sh lib/fans.sh lib/calibrate.sh \
+for f in bin/rd450x-fan lib/control.sh lib/sensors.sh lib/bmc.sh lib/fans.sh lib/calibrate.sh lib/thresholds.sh \
 	etc/rd450x-fan.default systemd/rd450x-fan.service; do
 	[ -f "$src/$f" ] || die "в выпуске нет $f"
 done
@@ -157,6 +162,11 @@ if use_systemd; then
 			die "подбор не удался (код $rc). Служба не включена, вентиляторами управляет BMC"
 			;;
 		esac
+	fi
+	# Пороги BMC — один раз после обновления, если подбор их ещё не проверял.
+	if [ "$cal" != 1 ] && ! grep -q '^WARN_CHECKED=' "$CONF" && ! grep -q '^WARN_ADJUST=0' "$CONF"; then
+		say "Проверяю предупредительный порог BMC на минимальной скорости"
+		RD450X_FAN_LIB=$LIB "$BIN" thresholds || warn "пороги не проверены, повторить: rd450x-fan thresholds"
 	fi
 
 	say "Включаю службу"
