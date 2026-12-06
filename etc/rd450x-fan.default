@@ -1,34 +1,54 @@
+# rd450x-fan settings. After editing: systemctl restart rd450x-fan
 # Настройки rd450x-fan. После правки: systemctl restart rd450x-fan
+
+# CPU: the hotter of CPU1/CPU2 Temp (BMC); disks: the hottest one by SMART.
+# Below the low threshold the speed is MIN_PCT, above the high one MAX_PCT, linear in between.
 # CPU — наибольшая из CPU1/CPU2 Temp (BMC), диски — самый горячий по SMART.
 # Ниже нижнего порога — MIN_PCT, выше верхнего — MAX_PCT, между ними — по прямой.
 CPU_LOW=60
 CPU_HIGH=80
 HDD_LOW=56
 HDD_HIGH=60
-MIN_PCT=20     # подбирается командой rd450x-fan calibrate
+MIN_PCT=20     # set by / подбирается командой: rd450x-fan calibrate
 MAX_PCT=100
 
+# Lower the speed only after HOLD seconds without heating, and by at least STEP percent.
 # Снижать скорость только после HOLD секунд без нагрева и не меньше чем на STEP процентов.
 HOLD=180
 STEP=5
+# Repeat the command every RESEND seconds (after a reset the BMC goes back to 100%).
 # Повторять команду раз в RESEND секунд (BMC после сброса возвращает 100%).
 RESEND=300
-# Замер раз в INTERVAL секунд.
+# Measure every INTERVAL seconds. / Замер раз в INTERVAL секунд.
 INTERVAL=15
-# 100% — только если датчики не читаются FAIL_LIMIT замеров подряд
-# (каждый замер при сбое повторяется через RETRY_DELAY секунд).
+# 100% only after FAIL_LIMIT failed readings in a row (a failed reading is retried after RETRY_DELAY seconds).
+# 100% — только если датчики не читаются FAIL_LIMIT замеров подряд (сбойный замер повторяется через RETRY_DELAY секунд).
 FAIL_LIMIT=3
 RETRY_DELAY=1
+
+# BMC fan warning threshold: after calibration it is lowered to WARN_RATIO % of the RPM at the minimum
+# speed, otherwise the BMC log fills up with "below threshold / back to normal" alarms.
+# The old thresholds are stored in WARN_ORIG and restored on uninstall. 0 — leave BMC thresholds alone.
 # Предупредительный порог оборотов в BMC: после подбора опускается до WARN_RATIO % от оборотов
 # на минимальной скорости, иначе журнал BMC забивается тревогами «ниже порога — снова в норме».
 # Прежние пороги записываются в WARN_ORIG и возвращаются при удалении. 0 — не трогать.
 #WARN_ADJUST=1
 #WARN_RATIO=80
-# Какие диски опрашивать (маски через пробел).
+
+# Disks to read (masks separated by spaces). / Какие диски опрашивать (маски через пробел).
 #DISKS="/dev/sd? /dev/nvme?"
 
+# CPU sensors in the BMC, comma-separated (as in "ipmitool sdr type Temperature").
 # Датчики процессоров в BMC, через запятую (как в «ipmitool sdr type Temperature»).
 #CPU_SENSORS="CPU1 Temp,CPU2 Temp"
+
+# Speed command: ipmitool raw <FAN_RAW> <percent in hex>. Change it only for another board with the
+# same command layout, and only if you know exactly what it does.
 # Команда скорости: ipmitool raw <FAN_RAW> <проценты в hex>. Менять только для другой платы
 # с такой же схемой команды и только если точно знаете, что она делает.
 #FAN_RAW="0x2e 0x30 00 00"
+
+# Language of messages and the log: en or ru. Empty — follow the system locale.
+# The installer writes the language of the session it ran in.
+# Язык сообщений и журнала: en или ru. Пусто — по локали системы. Установщик записывает язык своей сессии.
+#MSG_LANG=en

@@ -4,7 +4,7 @@ Quiet fans for the Lenovo RD450X server board.
 
 With CPUs that are not on its built-in list, the RD450X runs the chassis fans at 100% even when the hardware is cold. rd450x-fan is a small systemd service on the host. It reads CPU temperatures (from the BMC) and disk temperatures (via SMART) and sets the fan speed itself: quiet while things are cool, faster when they heat up.
 
-The program's messages are in Russian for now. [Русская версия](README.ru.md)
+Messages and the log are in English or Russian: the installer uses the language of your session and saves it as `MSG_LANG` in the settings. [Русская версия](README.ru.md)
 
 ## Install
 
@@ -43,6 +43,7 @@ Settings live in `/etc/default/rd450x-fan`; run `systemctl restart rd450x-fan` a
 | `RETRY_DELAY` | 1 s | a failed reading is retried once after this pause |
 | `WARN_ADJUST` | 1 | lower the BMC fan warning threshold under the minimum speed (0 — leave BMC thresholds alone) |
 | `WARN_RATIO` | 80 % | the new warning threshold as a share of the RPM at the minimum speed |
+| `MSG_LANG` | from the locale | `en` or `ru`: language of messages and the log (the installer writes it) |
 
 Below the low threshold the speed is `MIN_PCT`, above the high one `MAX_PCT`, linear in between. The higher of the CPU and disk curves wins.
 

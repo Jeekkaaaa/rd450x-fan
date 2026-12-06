@@ -7,7 +7,9 @@ REPO=$PWD
 # Тесты не зависят от окружения: переменные установщика и программы сбрасываются.
 unset RD450X_FAN_TARBALL RD450X_FAN_REPO RD450X_FAN_FORCE RD450X_FAN_ROOT RD450X_FAN_DMI \
 	RD450X_FAN_NO_DEPS RD450X_FAN_NO_SYSTEMD RD450X_FAN_NO_TESTS RD450X_FAN_CALIBRATE \
-	RD450X_FAN_LIB RD450X_FAN_CONF
+	RD450X_FAN_LIB RD450X_FAN_CONF MSG_LANG
+# Проверки ниже сверяют русские сообщения; английские — в разделе «язык».
+export RD450X_FAN_LANG=ru
 # Установщик сам гоняет тесты; вложенный прогон не повторяет раздел, который запускает установщик с тестами.
 NESTED=${RD450X_FAN_TESTING:-0}
 export RD450X_FAN_TESTING=1
@@ -26,6 +28,8 @@ has() { # has <название> <подстрока> <текст>
 }
 section() { printf '%s\n' "$*"; }
 
+# shellcheck source=/dev/null
+. lib/i18n.sh
 # shellcheck source=/dev/null
 . lib/control.sh
 # shellcheck source=/dev/null
@@ -110,6 +114,26 @@ run_bin set 40 >/dev/null
 eq "set 40" "raw 0x2e 0x30 00 00 0x28" "$(cat "$MOCK_LOG")"
 has "version" "rd450x-fan " "$(run_bin version)"
 
+section "язык"
+eq "по локали: русская" ru "$(RD450X_FAN_LANG= MSG_LANG= LC_ALL= LC_MESSAGES= LANG=ru_RU.UTF-8 msg_lang)"
+eq "по локали: английская" en "$(RD450X_FAN_LANG= MSG_LANG= LC_ALL= LC_MESSAGES= LANG=en_US.UTF-8 msg_lang)"
+eq "без локали — английский" en "$(RD450X_FAN_LANG= MSG_LANG= LC_ALL= LC_MESSAGES= LANG= msg_lang)"
+eq "LC_ALL важнее LANG" en "$(RD450X_FAN_LANG= MSG_LANG= LC_ALL=C.UTF-8 LANG=ru_RU.UTF-8 msg_lang)"
+eq "настройка важнее локали" ru "$(RD450X_FAN_LANG= MSG_LANG=ru LANG=en_US.UTF-8 msg_lang)"
+eq "переменная важнее настройки" en "$(RD450X_FAN_LANG=en MSG_LANG=ru msg_lang)"
+for k in "${!MSG_RU[@]}"; do [ -n "${MSG_EN[$k]:-}" ] || bad "нет английской строки $k"; done
+for k in "${!MSG_EN[@]}"; do [ -n "${MSG_RU[$k]:-}" ] || bad "нет русской строки $k"; done
+for k in "${!MSG_EN[@]}"; do
+	[ "$(tr -cd % <<<"${MSG_EN[$k]}" | wc -c)" = "$(tr -cd % <<<"${MSG_RU[$k]}" | wc -c)" ] || bad "разное число % в $k"
+done
+eq "неизвестный ключ как есть" "no_such_key" "$(msg no_such_key)"
+out=$(MOCK_CPU1=50 MOCK_CPU2=49 RD450X_FAN_LANG=en run_bin status)
+has "status по-английски" "CPUs:  50 °C (curve 60..80 °C)" "$out"
+has "проценты по-английски" "speed: 20% (limits 20..100%)" "$out"
+echo 'MSG_LANG=en' >>"$T/conf"
+has "MSG_LANG из настроек" "disks: 54 °C" "$(MOCK_CPU1=50 MOCK_CPU2=49 RD450X_FAN_LANG= run_bin status)"
+sed -i '/^MSG_LANG=/d' "$T/conf"
+
 section "служба: работа и остановка"
 : >"$MOCK_LOG"
 MOCK_CPU1=50 MOCK_CPU2=49 RD450X_FAN_LIB=$REPO/lib RD450X_FAN_CONF=$T/conf bin/rd450x-fan run >"$T/run.out" 2>&1 &
@@ -189,7 +213,7 @@ cal_run() { # cal_run <переменные…> → код, в $T/cal.out — в
 	printf 'MIN_PCT=20\n' >"$T/cal.conf"
 	echo 100 >"$MOCK_STATE"
 	rm -rf "$T/limits"
-	env MOCK_LIMITS="$T/limits" "$@" bash -c '. lib/control.sh; . lib/sensors.sh; . lib/bmc.sh; . lib/fans.sh; . lib/calibrate.sh; . lib/thresholds.sh;
+	env MOCK_LIMITS="$T/limits" "$@" bash -c '. lib/i18n.sh; . lib/control.sh; . lib/sensors.sh; . lib/bmc.sh; . lib/fans.sh; . lib/calibrate.sh; . lib/thresholds.sh;
 		CPU_HIGH=80 HDD_HIGH=60 CAL_SETTLE=0 calibrate "$0"' "$T/cal.conf" >"$T/cal.out" 2>&1
 }
 cal_run MOCK_STALL_PCT=12; rc=$?
@@ -249,7 +273,7 @@ echo RD450X >"$T/board"
 echo "ThinkSystem SR650" >"$T/board-other"
 inst() { RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 bash "$@"; }
 inst install.sh >"$T/inst.out" 2>&1 || bad "установка из клона: $(tail -3 "$T/inst.out")"
-for f in usr/local/sbin/rd450x-fan usr/local/lib/rd450x-fan/control.sh usr/local/lib/rd450x-fan/sensors.sh \
+for f in usr/local/sbin/rd450x-fan usr/local/lib/rd450x-fan/i18n.sh usr/local/lib/rd450x-fan/control.sh usr/local/lib/rd450x-fan/sensors.sh \
 	usr/local/lib/rd450x-fan/bmc.sh usr/local/lib/rd450x-fan/fans.sh usr/local/lib/rd450x-fan/calibrate.sh usr/local/lib/rd450x-fan/thresholds.sh etc/default/rd450x-fan etc/systemd/system/rd450x-fan.service; do
 	[ -f "$R/$f" ] && ok || bad "нет $f"
 done
@@ -257,10 +281,14 @@ done
 echo "MIN_PCT=33" >>"$R/etc/default/rd450x-fan"
 inst install.sh >"$T/inst.out" 2>&1 || bad "повторная установка"
 has "обновление не трогает настройки" "MIN_PCT=33" "$(cat "$R/etc/default/rd450x-fan")"
+eq "язык записан один раз" 1 "$(grep -c '^MSG_LANG=ru$' "$R/etc/default/rd450x-fan")"
 [ -f "$R/etc/default/rd450x-fan.new" ] && ok || bad "нет rd450x-fan.new"
 RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
 	bash install.sh >"$T/inst.out" 2>&1 && bad "чужая плата должна отказать" || ok
 has "понятная причина отказа" "а не RD450X" "$(cat "$T/inst.out")"
+RD450X_FAN_LANG=en RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
+	bash install.sh >"$T/inst.out" 2>&1
+has "отказ по-английски" "not RD450X" "$(cat "$T/inst.out")"
 RD450X_FAN_FORCE=1 RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board-other RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 \
 	bash install.sh >"$T/inst.out" 2>&1 && ok || bad "RD450X_FAN_FORCE=1 должен ставить"
 echo 'WARN_ORIG="System Fan1=820"' >>"$R/etc/default/rd450x-fan"
