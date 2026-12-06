@@ -5,7 +5,7 @@
 # подбора предупредительный порог (Lower Non-Critical) опускается до WARN_RATIO % от оборотов
 # на минимуме. Аварийный порог (Lower Critical) не трогается: остановку вентилятора BMC заметит.
 # Прежние значения записываются в WARN_ORIG и возвращаются при удалении.
-# Нужны lib/fans.sh и conf_set из lib/calibrate.sh.
+# Нужны lib/i18n.sh, lib/fans.sh и conf_set из lib/calibrate.sh.
 
 WARN_ADJUST=${WARN_ADJUST:-1}   # 0 — пороги BMC не трогать
 WARN_RATIO=${WARN_RATIO:-80}    # порог — столько % от оборотов на минимальной скорости
@@ -50,16 +50,16 @@ warn_adjust() {
 		case $rc in
 		1) continue ;;
 		2)
-			echo "  $name: $rpm об/мин на минимуме слишком близко к аварийному порогу $lc, порог не меняю"
+			msg thr_too_close "$name" "$rpm" "$lc"
 			continue
 			;;
 		esac
 		if ! ipmitool sensor thresh "$name" lnc "$want" >/dev/null 2>&1; then
-			echo "  $name: BMC не принял порог $want"
+			msg thr_rejected "$name" "$want"
 			continue
 		fi
 		warn_orig_has "$orig" "$name" || orig="${orig:+$orig;}$name=$lnc"
-		echo "  $name: предупредительный порог $lnc → $want об/мин (на минимуме $rpm)"
+		msg thr_lowered "$name" "$lnc" "$want" "$rpm"
 	done <<<"$2"
 	[ -n "$orig" ] && conf_set "$conf" WARN_ORIG "\"$orig\""
 	return 0
@@ -73,7 +73,7 @@ warn_restore() {
 	IFS=';' read -r -a items <<<"$orig"
 	for item in "${items[@]}"; do
 		ipmitool sensor thresh "${item%=*}" lnc "${item##*=}" >/dev/null 2>&1 &&
-			echo "  ${item%=*}: предупредительный порог возвращён на ${item##*=}"
+			msg thr_restored "${item%=*}" "${item##*=}"
 	done
 	sed -i '/^WARN_ORIG=/d' "$conf"
 }

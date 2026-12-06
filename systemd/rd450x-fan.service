@@ -1,5 +1,5 @@
 [Unit]
-Description=Регулятор вентиляторов Lenovo RD450X по температуре (IPMI)
+Description=Lenovo RD450X fan control by temperature (IPMI)
 After=systemd-modules-load.service
 
 [Service]

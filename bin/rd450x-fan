@@ -18,22 +18,25 @@ HDD_LOW=56 HDD_HIGH=60
 MIN_PCT=20 MAX_PCT=100
 STEP=5 HOLD=180 RESEND=300 INTERVAL=15
 FAIL_LIMIT=3 RETRY_DELAY=1
+MSG_LANG=
 # shellcheck source=/dev/null
 [ -r "$CONF" ] && . "$CONF"
+# shellcheck source=/dev/null
+. "$LIB/i18n.sh" || { echo "missing $LIB/i18n.sh" >&2; exit 1; }
 for f in control sensors bmc fans calibrate thresholds; do
 	# shellcheck source=/dev/null
-	. "$LIB/$f.sh" || { echo "нет $LIB/$f.sh" >&2; exit 1; }
+	. "$LIB/$f.sh" || { msg missing_lib "$LIB/$f.sh" >&2; exit 1; }
 done
 
-log() { echo "$*"; }
+log() { msg "$@"; }
 
 cmd_status() {
 	local cpu hdd
-	cpu=$(cpu_max) || { echo "процессоры: BMC не отвечает"; return 1; }
+	cpu=$(cpu_max) || { msg status_bmc_down; return 1; }
 	hdd=$(disk_max)
-	echo "процессоры: $cpu °C (кривая $CPU_LOW..$CPU_HIGH °C)"
-	echo "диски:      $hdd °C (кривая $HDD_LOW..$HDD_HIGH °C)"
-	echo "скорость:   $(target "$cpu" "$hdd")% (пределы $MIN_PCT..$MAX_PCT%)"
+	msg status_cpu "$cpu" "$CPU_LOW" "$CPU_HIGH"
+	msg status_hdd "$hdd" "$HDD_LOW" "$HDD_HIGH"
+	msg status_speed "$(target "$cpu" "$hdd")" "$MIN_PCT" "$MAX_PCT"
 }
 
 cmd_run() {
@@ -42,15 +45,15 @@ cmd_run() {
 		if fan_set "$1"; then
 			cur=$1 last=$SECONDS
 		else
-			log "ошибка: BMC не принял скорость $1%"
+			log run_set_fail "$1"
 			cur=-1
 		fi
 	}
 	# Одиночный сбой чтения (BMC занят) не повод шуметь: сразу повторяем, а 100% —
 	# только после FAIL_LIMIT неудачных замеров подряд.
 	read_cpu() { cpu_max || { sleep "$RETRY_DELAY"; cpu_max; }; }
-	trap 'send 100; log "остановлен, вентиляторы 100%"; exit 0' TERM INT
-	log "запущен: CPU $CPU_LOW..$CPU_HIGH °C, диски $HDD_LOW..$HDD_HIGH °C, $MIN_PCT..$MAX_PCT%"
+	trap 'send 100; log run_stopped; exit 0' TERM INT
+	log run_started "$CPU_LOW" "$CPU_HIGH" "$HDD_LOW" "$HDD_HIGH" "$MIN_PCT" "$MAX_PCT"
 	while :; do
 		if cpu=$(read_cpu); then
 			fails=0
@@ -59,13 +62,13 @@ cmd_run() {
 			if [ "$failsafe" = 1 ]; then
 				# Это был сбой датчиков, а не нагрев: возвращаемся сразу, без HOLD.
 				failsafe=0 since=-1
-				log "датчики снова читаются: CPU $cpu °C, диски $hdd °C → $want%"
+				log run_sensors_back "$cpu" "$hdd" "$want"
 				send "$want"
 			else
 				read -r act since <<<"$(decide "$cur" "$want" "$since" "$SECONDS" "$last")"
 				case $act in
 				set)
-					log "CPU $cpu °C, диски $hdd °C → $want%"
+					log run_set "$cpu" "$hdd" "$want"
 					send "$want"
 					;;
 				resend) send "$cur" ;;
@@ -74,11 +77,11 @@ cmd_run() {
 		else
 			fails=$((fails + 1))
 			if [ "$fails" -ge "$FAIL_LIMIT" ]; then
-				[ "$failsafe" = 0 ] && log "датчики не читаются $fails раз подряд → 100%"
+				[ "$failsafe" = 0 ] && log run_failsafe "$fails"
 				failsafe=1 since=-1
 				send 100
 			else
-				log "датчики не ответили ($fails из $FAIL_LIMIT), скорость прежняя"
+				log run_fail_once "$fails" "$FAIL_LIMIT"
 			fi
 		fi
 		sleep "$INTERVAL" &
@@ -88,12 +91,12 @@ cmd_run() {
 
 cmd_calibrate() {
 	local was_active=0 rc
-	[ -w "$CONF" ] || { echo "нет доступа на запись к $CONF (нужен root)" >&2; return 1; }
+	[ -w "$CONF" ] || { msg need_root "$CONF" >&2; return 1; }
 	if command -v systemctl >/dev/null && systemctl is-active --quiet rd450x-fan 2>/dev/null; then
 		was_active=1
 		systemctl stop rd450x-fan
 	fi
-	echo "подбор минимальной скорости: вентиляторы будут менять обороты около двух минут"
+	msg cal_start
 	calibrate "$CONF"
 	rc=$?
 	# После неудачи (вентиляторов не видно, команда не действует) службу не поднимаем:
@@ -107,18 +110,18 @@ cmd_calibrate() {
 # Порог без нового подбора: на время замера служба останавливается, скорость — MIN_PCT.
 cmd_thresholds() {
 	local was_active=0 names rc=0
-	[ -w "$CONF" ] || { echo "нет доступа на запись к $CONF (нужен root)" >&2; return 1; }
-	[ "$WARN_ADJUST" = 1 ] || { echo "WARN_ADJUST=0: пороги BMC не трогаю"; return 0; }
+	[ -w "$CONF" ] || { msg need_root "$CONF" >&2; return 1; }
+	[ "$WARN_ADJUST" = 1 ] || { msg warn_off; return 0; }
 	if command -v systemctl >/dev/null && systemctl is-active --quiet rd450x-fan 2>/dev/null; then
 		was_active=1
 		systemctl stop rd450x-fan
 	fi
 	if ! cal_guard; then
-		echo "горячо или BMC молчит: на минимальной скорости мерить нельзя, пороги не проверены"
+		msg thr_hot
 		rc=4
 	else
 		names=$(fan_rpms | awk -F'|' '$2 > 0 {printf "%s%s", s, $1; s = ","}')
-		echo "проверяю пороги на минимальной скорости $MIN_PCT% (около ${CAL_SETTLE:-10} секунд)"
+		msg thr_check "$MIN_PCT" "${CAL_SETTLE:-10}"
 		fan_set "$MIN_PCT" && sleep "${CAL_SETTLE:-10}" && warn_fit "$CONF" "$names"
 	fi
 	[ "$was_active" = 1 ] && systemctl start rd450x-fan
@@ -129,14 +132,14 @@ case ${1:-run} in
 run) cmd_run ;;
 status) cmd_status ;;
 set)
-	[[ ${2:-} =~ ^[0-9]+$ && $2 -le 100 ]] || { echo "использование: rd450x-fan set <0-100>" >&2; exit 2; }
-	fan_set "$2" && echo "скорость $2%" || { echo "BMC не принял команду" >&2; exit 1; }
+	[[ ${2:-} =~ ^[0-9]+$ && $2 -le 100 ]] || { msg usage_set >&2; exit 2; }
+	fan_set "$2" && msg set_ok "$2" || { msg set_fail >&2; exit 1; }
 	;;
 calibrate) cmd_calibrate ;;
 thresholds) cmd_thresholds ;;
 version) echo "rd450x-fan $VERSION" ;;
 *)
-	echo "использование: rd450x-fan [run|status|set <0-100>|calibrate|thresholds|version]" >&2
+	msg usage >&2
 	exit 2
 	;;
 esac

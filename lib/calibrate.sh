@@ -1,5 +1,5 @@
 # Подбор минимальной скорости под вентиляторы конкретного сервера.
-# Нужны lib/fans.sh, lib/bmc.sh, lib/sensors.sh, lib/thresholds.sh.
+# Нужны lib/i18n.sh, lib/fans.sh, lib/bmc.sh, lib/sensors.sh, lib/thresholds.sh.
 
 CAL_STEPS=${CAL_STEPS:-100 70 50 40 30 25 20 15 10}
 CAL_SETTLE=${CAL_SETTLE:-10}       # секунд на то, чтобы обороты устоялись
@@ -61,33 +61,33 @@ cal_measure() {
 #       4 — перегрев или BMC молчит (вентиляторы оставлены на 100%).
 calibrate() {
 	local conf=$1 all names rpm100 rpm p r res="" min
-	fan_set 100 || { echo "BMC не принял команду скорости"; return 3; }
+	fan_set 100 || { msg cal_cmd_rejected; return 3; }
 	sleep "$CAL_SETTLE"
-	all=$(fan_rpms) || { echo "BMC не отдаёт обороты"; return 4; }
+	all=$(fan_rpms) || { msg cal_no_rpm; return 4; }
 	names=$(awk -F'|' '$2 > 0 {printf "%s%s", s, $1; s = ","}' <<<"$all")
-	[ -n "$names" ] || { echo "в BMC не видно вращающихся вентиляторов"; return 2; }
-	echo "вентиляторы: ${names//,/, }"
+	[ -n "$names" ] || { msg cal_no_fans; return 2; }
+	msg cal_fans "${names//,/, }"
 	rpm100=$(fan_min_of "$all" "$names")
-	echo "  100%: $rpm100 об/мин"
+	msg cal_step 100 "$rpm100"
 	res="100:$rpm100"
 	for p in $CAL_STEPS; do
 		[ "$p" = 100 ] && continue
-		cal_guard || { fan_set 100; echo "горячо или BMC молчит — подбор прерван, вентиляторы 100%"; return 4; }
-		r=$(cal_measure "$p" "$names") || { fan_set 100; echo "BMC не принял команду"; return 3; }
-		echo "  $p%: $r об/мин"
+		cal_guard || { fan_set 100; msg cal_hot; return 4; }
+		r=$(cal_measure "$p" "$names") || { fan_set 100; msg set_fail; return 3; }
+		msg cal_step "$p" "$r"
 		res="$res $p:$r"
 		if [ "$p" = 50 ] && ! command_works "$rpm100" "$r"; then
 			fan_set 100
-			echo "на 50% обороты почти как на 100%: команда скорости на этой плате не действует"
+			msg cal_no_effect
 			return 3
 		fi
 		[ "$r" -ge "$CAL_MIN_RPM" ] || break
 	done
-	min=$(pick_min "$res" "$CAL_MIN_RPM" "$CAL_MARGIN") || { fan_set 100; echo "вентиляторы не держат обороты"; return 2; }
+	min=$(pick_min "$res" "$CAL_MIN_RPM" "$CAL_MARGIN") || { fan_set 100; msg cal_unstable; return 2; }
 	fan_set "$min"
 	conf_set "$conf" MIN_PCT "$min"
 	conf_set "$conf" CALIBRATED "\"$(date +%F) $res\""
-	echo "минимальная скорость: $min% (записано в $conf)"
+	msg cal_done "$min" "$conf"
 	sleep "$CAL_SETTLE"
 	warn_fit "$conf" "$names"
 }
@@ -96,7 +96,7 @@ calibrate() {
 warn_fit() {
 	local low
 	[ "$WARN_ADJUST" = 1 ] || return 0
-	low=$(fan_rpms_low "$2") || { echo "BMC не отдал обороты: пороги не проверены"; return 0; }
+	low=$(fan_rpms_low "$2") || { msg warn_no_rpm; return 0; }
 	warn_adjust "$1" "$low"
 	conf_set "$1" WARN_CHECKED "$(date +%F)"
 }
