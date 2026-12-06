@@ -74,7 +74,7 @@ curl -fsSL https://github.com/Jeekkaaaa/rd450x-fan/releases/latest/download/inst
 
 ## Разработка
 
-Устройство и тесты — в [docs/architecture.ru.md](docs/architecture.ru.md) и [CONTRIBUTING.md](CONTRIBUTING.md).
+Устройство и тесты — в [docs/architecture.ru.md](docs/architecture.ru.md) и [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md).
 
 ## Поддержать проект
 

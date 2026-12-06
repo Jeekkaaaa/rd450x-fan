@@ -1,18 +1,20 @@
-# Разработка
+# Development
 
-## Правила
+[Русский](CONTRIBUTING.ru.md) · **English**
 
-- Логика — в `lib/`, по файлу на тему; в `lib/control.sh` только чистые функции без обращения к железу.
-- Каждое изменение логики — с проверкой в `tests/run.sh`. Перед коммитом: `tests/run.sh` и, если есть, `shellcheck bin/rd450x-fan lib/*.sh install.sh scripts/*.sh`.
-- Сообщения для человека — только через `msg <ключ>` из `lib/i18n.sh`, строка в обоих словарях (`MSG_EN` и `MSG_RU`); тесты ловят пропущенную. В `install.sh` — `m '<английский>' '<русский>'`: при установке через curl библиотек рядом ещё нет.
-- Безопасность важнее тишины: при любой неясности — 100%.
-- Коммиты по-русски, с префиксом: `feat(...)`, `fix(...)`, `refactor(...)`, `docs(...)`, `test(...)`, `chore(...)`.
-- Заметное изменение — строка в `CHANGELOG.md` в разделе «Не выпущено».
-- Меняется устройство — правятся оба документа: `docs/architecture.md` и `docs/architecture.ru.md`.
+## Rules
 
-## Выпуск
+- Logic lives in `lib/`, one file per topic; `lib/control.sh` holds only pure functions that do not touch the hardware.
+- Every logic change comes with a check in `tests/run.sh`. Before committing: `tests/run.sh` and, if available, `shellcheck bin/rd450x-fan lib/*.sh install.sh scripts/*.sh`.
+- Messages for people go only through `msg <key>` from `lib/i18n.sh`, with the string in both dictionaries (`MSG_EN` and `MSG_RU`); the tests catch a missing one. In `install.sh` use `m '<English>' '<Russian>'`: when installing via curl, the libraries are not there yet.
+- Safety over silence: when in doubt, 100%.
+- Commits are written in Russian, with a prefix: `feat(...)`, `fix(...)`, `refactor(...)`, `docs(...)`, `test(...)`, `chore(...)`.
+- A notable change gets a line in the "Unreleased" section of both `CHANGELOG.md` and `CHANGELOG.ru.md`.
+- When the architecture changes, update both documents: `docs/architecture.md` and `docs/architecture.ru.md`. The same goes for `CONTRIBUTING.md` and `CONTRIBUTING.ru.md`.
 
-1. В `CHANGELOG.md` раздел «Не выпущено» переименовать в `## vX.Y.Z — дата`.
-2. `scripts/release.sh vX.Y.Z` — тесты, архив, тег, выпуск в GitLab и на GitHub (файлы `rd450x-fan.tar.gz`, `.sha256`, `install.sh`).
+## Release
 
-Токены: GitLab — `GITLAB_TOKEN` или `~/.gitlab-api-token`, GitHub — `GITHUB_TOKEN` или `~/.github-token`. На GitHub код приходит зеркалом из GitLab.
+1. In `CHANGELOG.md` and `CHANGELOG.ru.md`, rename the "Unreleased" section to `## vX.Y.Z — date`.
+2. `scripts/release.sh vX.Y.Z` runs the tests, builds the archive, tags and publishes the release on GitLab and GitHub (files `rd450x-fan.tar.gz`, `.sha256`, `install.sh`). The release notes are taken from `CHANGELOG.md`.
+
+Tokens: GitLab — `GITLAB_TOKEN` or `~/.gitlab-api-token`, GitHub — `GITHUB_TOKEN` or `~/.github-token`. GitHub receives the code as a mirror of GitLab.

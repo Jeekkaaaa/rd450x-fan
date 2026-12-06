@@ -1,59 +1,62 @@
-# Изменения
+# Changelog
 
-## Не выпущено
+[Русский](CHANGELOG.ru.md) · **English**
 
-### Изменено
+## Unreleased
 
-- Документ об устройстве переведён на английский: `docs/architecture.md`, русская версия — `docs/architecture.ru.md` (раньше `docs/устройство.md`).
+### Changed
+
+- The architecture document is now in English: `docs/architecture.md`, with the Russian version in `docs/architecture.ru.md` (previously `docs/устройство.md`).
+- `CHANGELOG.md` and `CONTRIBUTING.md` are now in English, with the Russian versions next to them (`*.ru.md`).
 
 ## v0.3.1 — 2026-12-06
 
-### Добавлено
+### Added
 
-- В конце установки — ссылка на страницу проекта на Ko-fi. В службу и журнал ничего не добавляется.
+- A link to the project's Ko-fi page at the end of the installation. Nothing is added to the service or the log.
 
 ## v0.3.0 — 2026-12-06
 
-### Добавлено
+### Added
 
-- Сообщения программы, журнал службы и установщик на английском. Язык выбирается по локали; установщик записывает язык своей сессии в настройки (`MSG_LANG=en` или `ru`), его можно поменять там же или переменной `RD450X_FAN_LANG`.
+- Program messages, the service log and the installer in English. The language follows the locale; the installer writes the language of its session to the settings (`MSG_LANG=en` or `ru`), and it can be changed there or with the `RD450X_FAN_LANG` variable.
 
-### Изменено
+### Changed
 
-- Комментарии в файле настроек на двух языках, описание службы systemd на английском.
+- Comments in the settings file in both languages, the systemd service description in English.
 
 ## v0.2.2 — 2026-12-06
 
-### Добавлено
+### Added
 
-- После подбора служба опускает предупредительный порог оборотов в BMC до 80% от оборотов на минимальной скорости. Раньше на 15% вентилятор крутился ровно на заводском пороге 820 об/мин, и журнал BMC забивался тревогами «ниже порога — снова в норме». Аварийный порог не трогается. Прежние пороги записываются в `WARN_ORIG` и возвращаются при удалении; выключить — `WARN_ADJUST=0`.
-- Команда `rd450x-fan thresholds`: та же проверка без нового подбора. После обновления установщик делает её один раз.
+- After calibration the service lowers the BMC fan warning threshold to 80% of the RPM at the minimum speed. Before, at 15% a fan spun exactly at the factory threshold of 820 RPM, and the BMC log filled up with "below threshold / back to normal" alarms. The critical threshold is not touched. The old thresholds are saved to `WARN_ORIG` and restored on uninstall; to turn this off, set `WARN_ADJUST=0`.
+- The `rd450x-fan thresholds` command: the same check without a new calibration. After an update the installer runs it once.
 
 ## v0.2.1 — 2026-12-05
 
-### Изменено
+### Changed
 
-- Одиночный сбой чтения датчиков больше не включает 100%: чтение повторяется, 100% — только после трёх неудачных замеров подряд (`FAIL_LIMIT`, `RETRY_DELAY`).
-- Когда датчики снова отвечают, обычная скорость возвращается сразу, без трёхминутного ожидания.
+- A single failed sensor reading no longer switches to 100%: the reading is retried, and 100% comes only after three failed readings in a row (`FAIL_LIMIT`, `RETRY_DELAY`).
+- When the sensors answer again, the normal speed returns at once, without the three-minute wait.
 
 ## v0.2.0 — 2026-12-05
 
-### Добавлено
+### Added
 
-- Подбор минимальной скорости под вентиляторы сервера: `rd450x-fan calibrate`. Заодно проверяет, что команда скорости действует на этой плате.
-- Установщик прогоняет тесты на машине пользователя и при первой установке подбирает скорость; при проваленных тестах ничего не ставит, при неудачном подборе не включает службу.
+- Finding the minimum speed for the server's fans: `rd450x-fan calibrate`. It also checks that the speed command works on this board.
+- The installer runs the tests on the user's machine and calibrates the speed on the first install; if the tests fail it installs nothing, and if calibration fails it does not enable the service.
 
-### Изменено
+### Changed
 
-- Основной README теперь на английском (`README.md`), русский — `README.ru.md`.
+- The main README is now in English (`README.md`), the Russian one is `README.ru.md`.
 
 ## v0.1.0 — 2026-12-05
 
-### Добавлено
+### Added
 
-- Служба `rd450x-fan`: скорость корпусных вентиляторов Lenovo RD450X по температуре процессоров (BMC) и самого горячего диска (SMART).
-- Снижение скорости с задержкой `HOLD`, повтор команды после сброса BMC, 100% при ошибке датчиков и остановке.
-- Команды `status`, `set`, `version`.
-- Установщик одной командой: пакеты, проверка платы и BMC, обновление без потери настроек, `--uninstall`, `--purge`.
-- Настраиваемые команда скорости (`FAN_RAW`) и датчики процессоров (`CPU_SENSORS`) для других плат.
-- Тесты без железа (`tests/run.sh`).
+- The `rd450x-fan` service: Lenovo RD450X case fan speed by CPU temperature (BMC) and the hottest disk (SMART).
+- Lowering the speed after a `HOLD` delay, repeating the command after a BMC reset, 100% on sensor errors and on stop.
+- The `status`, `set`, `version` commands.
+- One-command installer: packages, board and BMC check, update without losing settings, `--uninstall`, `--purge`.
+- Configurable speed command (`FAN_RAW`) and CPU sensors (`CPU_SENSORS`) for other boards.
+- Tests without hardware (`tests/run.sh`).
