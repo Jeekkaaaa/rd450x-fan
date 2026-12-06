@@ -77,7 +77,7 @@ How it works and how to run the tests: [docs/устройство.md](docs/ус�
 
 ## Support
 
-If rd450x-fan saved you time, you can [buy me a coffee on Ko-fi](https://ko-fi.com/jeekkaaaa).
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/jeekkaaaa)
 
 ## License
 
