@@ -273,6 +273,7 @@ echo RD450X >"$T/board"
 echo "ThinkSystem SR650" >"$T/board-other"
 inst() { RD450X_FAN_NO_TESTS=1 RD450X_FAN_ROOT=$R RD450X_FAN_DMI=$T/board RD450X_FAN_NO_DEPS=1 RD450X_FAN_NO_SYSTEMD=1 bash "$@"; }
 inst install.sh >"$T/inst.out" 2>&1 || bad "установка из клона: $(tail -3 "$T/inst.out")"
+has "ссылка на Ko-fi в конце" "ko-fi.com/jeekkaaaa" "$(tail -2 "$T/inst.out")"
 for f in usr/local/sbin/rd450x-fan usr/local/lib/rd450x-fan/i18n.sh usr/local/lib/rd450x-fan/control.sh usr/local/lib/rd450x-fan/sensors.sh \
 	usr/local/lib/rd450x-fan/bmc.sh usr/local/lib/rd450x-fan/fans.sh usr/local/lib/rd450x-fan/calibrate.sh usr/local/lib/rd450x-fan/thresholds.sh etc/default/rd450x-fan etc/systemd/system/rd450x-fan.service; do
 	[ -f "$R/$f" ] && ok || bad "нет $f"
