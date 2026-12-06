@@ -206,3 +206,6 @@ else
 	echo "  settings:   $CONF (then systemctl restart rd450x-fan)"
 	echo "  uninstall:  bash install.sh --uninstall"
 fi
+echo
+m "  If rd450x-fan saved you time: https://ko-fi.com/jeekkaaaa" "  Если rd450x-fan пригодился: https://ko-fi.com/jeekkaaaa"
+echo
