@@ -81,4 +81,4 @@ How it works and how to run the tests: [docs/architecture.md](docs/architecture.
 
 ## License
 
-All rights reserved, see [LICENSE](LICENSE). The source is published for reference; you may install and use it with the official installer.
+In short: install the software with the official installer and control the fans of your own servers free of charge for personal purposes. The code is open so that you can see how it works. Use in a company, paid services and sale, as well as using the code in your own project, modifying it or publishing it elsewhere, need permission: [write to the author](https://github.com/Jeekkaaaa/rd450x-fan/issues). Full text: [LICENSE](LICENSE).
